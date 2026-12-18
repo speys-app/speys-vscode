@@ -1,9 +1,9 @@
 {
   "name": "tools",
   "displayName": "Speys Tools",
-  "description": "Repo switcher, Claude sessions and pinned shortcuts in one list for multi-root workspaces, add files to Claude Code, open HTML and PDF files in your browser.",
+  "description": "A Speys panel in the activity bar: Claude Code look switches, your dev servers one click away and pinned shortcuts. Also a repo switcher for multi-root workspaces, Claude session tabs, add files to Claude Code, open HTML and PDF files in your browser.",
   "publisher": "speys",
-  "version": "0.6.0",
+  "version": "0.8.0",
   "license": "MIT",
   "icon": "images/icon.png",
   "repository": {
@@ -50,24 +50,18 @@
         "icon": "$(repo)"
       },
       {
-        "command": "speysTools.sessions",
-        "title": "%command.sessions%",
-        "category": "Speys Tools",
-        "icon": "$(comment-discussion)"
-      },
-      {
         "command": "speysTools.tab",
         "title": "%command.tab%",
         "category": "Speys Tools"
       },
       {
-        "command": "speysTools.nextClaudeSession",
-        "title": "%command.nextClaudeSession%",
+        "command": "speysTools.claudeHistory",
+        "title": "%command.claudeHistory%",
         "category": "Speys Tools"
       },
       {
-        "command": "speysTools.nextSession",
-        "title": "%command.nextSession%",
+        "command": "speysTools.nextClaudeSession",
+        "title": "%command.nextClaudeSession%",
         "category": "Speys Tools"
       },
       {
@@ -81,6 +75,66 @@
         "title": "%command.openInBrowser%",
         "category": "Speys Tools",
         "icon": "$(globe)"
+      },
+      {
+        "command": "speysTools.runTerminal",
+        "title": "%command.runTerminal%",
+        "category": "Speys Tools",
+        "icon": "$(play)"
+      },
+      {
+        "command": "speysTools.openSite",
+        "title": "%command.openSite%",
+        "category": "Speys Tools",
+        "icon": "$(globe)"
+      },
+      {
+        "command": "speysTools.stopTerminal",
+        "title": "%command.stopTerminal%",
+        "category": "Speys Tools",
+        "icon": "$(debug-stop)"
+      },
+      {
+        "command": "speysTools.addTerminal",
+        "title": "%command.addTerminal%",
+        "category": "Speys Tools",
+        "icon": "$(add)"
+      },
+      {
+        "command": "speysTools.removeTerminal",
+        "title": "%command.removeTerminal%",
+        "category": "Speys Tools",
+        "icon": "$(close)"
+      },
+      {
+        "command": "speysTools.editTerminals",
+        "title": "%command.editTerminals%",
+        "category": "Speys Tools",
+        "icon": "$(edit)"
+      },
+      {
+        "command": "speysTools.editClaudeCss",
+        "title": "%command.editClaudeCss%",
+        "category": "Speys Tools",
+        "icon": "$(edit)"
+      },
+      {
+        "command": "speysTools.addShortcut",
+        "title": "%command.addShortcut%",
+        "category": "Speys Tools",
+        "icon": "$(add)"
+      },
+      {
+        "command": "speysTools.removeShortcut",
+        "title": "%command.removeShortcut%",
+        "category": "Speys Tools",
+        "icon": "$(close)"
+      },
+      {
+        "command": "speysTools.reloadWindow",
+        "title": "%command.reloadWindow%",
+        "category": "Speys Tools",
+        "icon": "$(refresh)"
       }
     ],
     "menus": {
@@ -94,6 +148,21 @@
           "command": "speysTools.openInBrowser",
           "when": "!explorerResourceIsFolder && resourceExtname =~ /^\\.(html?|pdf)$/i",
           "group": "navigation@99"
+        },
+        {
+          "command": "speysTools.runTerminal",
+          "when": "explorerResourceIsFolder && resourcePath in speysTools.serverFolders",
+          "group": "0_speys@1"
+        },
+        {
+          "command": "speysTools.openSite",
+          "when": "explorerResourceIsFolder && resourcePath in speysTools.siteFolders",
+          "group": "0_speys@2"
+        },
+        {
+          "command": "speysTools.stopTerminal",
+          "when": "explorerResourceIsFolder && resourcePath in speysTools.openFolders",
+          "group": "0_speys@3"
         }
       ],
       "commandPalette": [
@@ -110,7 +179,23 @@
           "when": "false"
         },
         {
-          "command": "speysTools.nextSession",
+          "command": "speysTools.runTerminal",
+          "when": "false"
+        },
+        {
+          "command": "speysTools.openSite",
+          "when": "false"
+        },
+        {
+          "command": "speysTools.stopTerminal",
+          "when": "false"
+        },
+        {
+          "command": "speysTools.removeTerminal",
+          "when": "false"
+        },
+        {
+          "command": "speysTools.removeShortcut",
           "when": "false"
         }
       ],
@@ -119,6 +204,60 @@
           "command": "speysTools.openInBrowser",
           "when": "resourceExtname =~ /^\\.(html?|pdf)$/i",
           "group": "navigation"
+        }
+      ],
+      "view/title": [
+        {
+          "command": "speysTools.addTerminal",
+          "when": "view == speysTools.terminals",
+          "group": "navigation@1"
+        },
+        {
+          "command": "speysTools.editTerminals",
+          "when": "view == speysTools.terminals",
+          "group": "navigation@2"
+        },
+        {
+          "command": "speysTools.editClaudeCss",
+          "when": "view == speysTools.claude",
+          "group": "navigation"
+        },
+        {
+          "command": "speysTools.addShortcut",
+          "when": "view == speysTools.shortcuts",
+          "group": "navigation"
+        }
+      ],
+      "view/item/context": [
+        {
+          "command": "speysTools.openSite",
+          "when": "view == speysTools.terminals && viewItem =~ /\\bsite\\b/",
+          "group": "inline@1"
+        },
+        {
+          "command": "speysTools.stopTerminal",
+          "when": "view == speysTools.terminals && viewItem =~ /\\bopen\\b/",
+          "group": "inline@2"
+        },
+        {
+          "command": "speysTools.openSite",
+          "when": "view == speysTools.terminals && viewItem =~ /\\bsite\\b/",
+          "group": "1_run@1"
+        },
+        {
+          "command": "speysTools.stopTerminal",
+          "when": "view == speysTools.terminals && viewItem =~ /\\bopen\\b/",
+          "group": "1_run@2"
+        },
+        {
+          "command": "speysTools.removeTerminal",
+          "when": "view == speysTools.terminals",
+          "group": "9_remove"
+        },
+        {
+          "command": "speysTools.removeShortcut",
+          "when": "view == speysTools.shortcuts",
+          "group": "9_remove"
         }
       ]
     },
@@ -138,10 +277,55 @@
         "speysTools.claudeCodeCss": {
           "type": "array",
           "items": {
-            "type": "string"
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "label": {
+                    "type": "string"
+                  },
+                  "css": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
+                      }
+                    ]
+                  },
+                  "off": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "css"
+                ]
+              }
+            ]
           },
           "default": [],
           "markdownDescription": "%config.claudeCodeCss%"
+        },
+        "speysTools.moveToBottom": {
+          "type": "boolean",
+          "default": false,
+          "markdownDescription": "%config.moveToBottom%"
+        },
+        "speysTools.sessionLocation": {
+          "type": "string",
+          "enum": [
+            "sidebar",
+            "editor"
+          ],
+          "default": "sidebar",
+          "markdownDescription": "%config.sessionLocation%"
         },
         "speysTools.shortcuts": {
           "type": "array",
@@ -179,14 +363,36 @@
           ],
           "markdownDescription": "%config.shortcuts%"
         },
-        "speysTools.sessionLocation": {
-          "type": "string",
-          "enum": [
-            "sidebar",
-            "editor"
-          ],
-          "default": "sidebar",
-          "markdownDescription": "%config.sessionLocation%"
+        "speysTools.claudeTabs": {
+          "type": "boolean",
+          "default": true,
+          "markdownDescription": "%config.claudeTabs%"
+        },
+        "speysTools.terminals": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "label": {
+                "type": "string"
+              },
+              "cwd": {
+                "type": "string"
+              },
+              "command": {
+                "type": "string"
+              },
+              "url": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "label",
+              "cwd"
+            ]
+          },
+          "default": [],
+          "markdownDescription": "%config.terminals%"
         }
       }
     },
@@ -210,28 +416,55 @@
         "key": "ctrl+alt+2"
       },
       {
-        "command": "speysTools.tab",
-        "args": 3,
+        "command": "speysTools.claudeHistory",
         "mac": "cmd+3",
         "key": "ctrl+alt+3"
-      },
-      {
-        "command": "speysTools.nextSession",
-        "args": 1,
-        "key": "tab",
-        "when": "inQuickOpen && speysTools.sessionsTab"
-      },
-      {
-        "command": "speysTools.nextSession",
-        "args": -1,
-        "key": "shift+tab",
-        "when": "inQuickOpen && speysTools.sessionsTab"
       },
       {
         "command": "speysTools.nextClaudeSession",
         "mac": "cmd+e",
         "key": "ctrl+alt+e",
         "when": "(activeWebviewPanelId == 'claudeVSCodePanel' && !panelFocus) || (claude-vscode.sideBarActive && auxiliaryBarFocus) || focusedView == 'claudeVSCodeSidebar'"
+      }
+    ],
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "speys",
+          "title": "Speys",
+          "icon": "images/activity.svg"
+        }
+      ]
+    },
+    "views": {
+      "speys": [
+        {
+          "id": "speysTools.claude",
+          "name": "%view.claude%",
+          "icon": "images/activity.svg"
+        },
+        {
+          "id": "speysTools.terminals",
+          "name": "%view.terminals%",
+          "icon": "images/activity.svg"
+        },
+        {
+          "type": "webview",
+          "id": "speysTools.output",
+          "name": "%view.output%",
+          "icon": "images/activity.svg"
+        },
+        {
+          "id": "speysTools.shortcuts",
+          "name": "%view.shortcuts%",
+          "icon": "images/activity.svg"
+        }
+      ]
+    },
+    "viewsWelcome": [
+      {
+        "view": "speysTools.terminals",
+        "contents": "%welcome.terminals%"
       }
     ]
   }

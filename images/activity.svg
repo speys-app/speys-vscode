@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 180 180" fill="none"><defs>
+    <mask id="back" maskUnits="userSpaceOnUse" x="-20" y="-20" width="220" height="220"><rect x="-20" y="-20" width="220" height="220" fill="#fff"/>
+      <path d="M77.98 46.87A17 17 0 0 1 102.02 46.87L133.13 77.98A17 17 0 0 1 133.13 102.02L102.02 133.13A17 17 0 0 1 77.98 133.13L46.87 102.02A17 17 0 0 1 46.87 77.98Z" fill="#000"/></mask>
+    <mask id="front" maskUnits="userSpaceOnUse" x="-20" y="-20" width="220" height="220"><rect x="-20" y="-20" width="220" height="220" fill="#fff"/>
+      <path d="M14 90A76 16 0 0 0 166 90" transform="rotate(-22 90 90)" stroke="#000" stroke-width="22"/></mask></defs>
+  <g mask="url(#back)"><ellipse cx="90" cy="90" rx="76" ry="16" transform="rotate(-22 90 90)" stroke="#c5c5c5" stroke-width="13"/></g>
+  <path d="M80.81 49.69A13 13 0 0 1 99.19 49.69L130.31 80.81A13 13 0 0 1 130.31 99.19L99.19 130.31A13 13 0 0 1 80.81 130.31L49.69 99.19A13 13 0 0 1 49.69 80.81Z" fill="#c5c5c5" mask="url(#front)"/>
+  <path d="M14 90A76 16 0 0 0 166 90" transform="rotate(-22 90 90)" stroke="#c5c5c5" stroke-width="13"/>
+</svg>
