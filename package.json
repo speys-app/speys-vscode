@@ -1,9 +1,9 @@
 {
   "name": "tools",
   "displayName": "Speys Tools",
-  "description": "A Speys panel in the activity bar: Claude Code look switches, your dev servers one click away and pinned shortcuts. Also a repo switcher for multi-root workspaces, Claude session tabs, add files to Claude Code, open HTML and PDF files in your browser.",
+  "description": "A Speys panel in the activity bar: your dev servers one click away and pinned shortcuts. Also a repo switcher for multi-root workspaces, and open HTML and PDF files in your browser.",
   "publisher": "speys",
-  "version": "0.8.0",
+  "version": "0.9.0",
   "license": "MIT",
   "icon": "images/icon.png",
   "repository": {
@@ -21,7 +21,7 @@
     "multi-root",
     "workspace",
     "source control",
-    "claude"
+    "dev server"
   ],
   "engines": {
     "vscode": "^1.100.0"
@@ -53,22 +53,6 @@
         "command": "speysTools.tab",
         "title": "%command.tab%",
         "category": "Speys Tools"
-      },
-      {
-        "command": "speysTools.claudeHistory",
-        "title": "%command.claudeHistory%",
-        "category": "Speys Tools"
-      },
-      {
-        "command": "speysTools.nextClaudeSession",
-        "title": "%command.nextClaudeSession%",
-        "category": "Speys Tools"
-      },
-      {
-        "command": "speysTools.addToClaude",
-        "title": "%command.addToClaude%",
-        "category": "Speys Tools",
-        "icon": "$(mention)"
       },
       {
         "command": "speysTools.openInBrowser",
@@ -113,12 +97,6 @@
         "icon": "$(edit)"
       },
       {
-        "command": "speysTools.editClaudeCss",
-        "title": "%command.editClaudeCss%",
-        "category": "Speys Tools",
-        "icon": "$(edit)"
-      },
-      {
         "command": "speysTools.addShortcut",
         "title": "%command.addShortcut%",
         "category": "Speys Tools",
@@ -139,11 +117,6 @@
     ],
     "menus": {
       "explorer/context": [
-        {
-          "command": "speysTools.addToClaude",
-          "when": "!explorerResourceIsFolder",
-          "group": "claude@1"
-        },
         {
           "command": "speysTools.openInBrowser",
           "when": "!explorerResourceIsFolder && resourceExtname =~ /^\\.(html?|pdf)$/i",
@@ -166,10 +139,6 @@
         }
       ],
       "commandPalette": [
-        {
-          "command": "speysTools.addToClaude",
-          "when": "editorIsOpen"
-        },
         {
           "command": "speysTools.openInBrowser",
           "when": "resourceExtname =~ /^\\.(html?|pdf)$/i"
@@ -216,11 +185,6 @@
           "command": "speysTools.editTerminals",
           "when": "view == speysTools.terminals",
           "group": "navigation@2"
-        },
-        {
-          "command": "speysTools.editClaudeCss",
-          "when": "view == speysTools.claude",
-          "group": "navigation"
         },
         {
           "command": "speysTools.addShortcut",
@@ -274,58 +238,10 @@
           "default": "Google Chrome",
           "markdownDescription": "%config.browser%"
         },
-        "speysTools.claudeCodeCss": {
-          "type": "array",
-          "items": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "object",
-                "properties": {
-                  "label": {
-                    "type": "string"
-                  },
-                  "css": {
-                    "anyOf": [
-                      {
-                        "type": "string"
-                      },
-                      {
-                        "type": "array",
-                        "items": {
-                          "type": "string"
-                        }
-                      }
-                    ]
-                  },
-                  "off": {
-                    "type": "boolean"
-                  }
-                },
-                "required": [
-                  "css"
-                ]
-              }
-            ]
-          },
-          "default": [],
-          "markdownDescription": "%config.claudeCodeCss%"
-        },
         "speysTools.moveToBottom": {
           "type": "boolean",
           "default": false,
           "markdownDescription": "%config.moveToBottom%"
-        },
-        "speysTools.sessionLocation": {
-          "type": "string",
-          "enum": [
-            "sidebar",
-            "editor"
-          ],
-          "default": "sidebar",
-          "markdownDescription": "%config.sessionLocation%"
         },
         "speysTools.shortcuts": {
           "type": "array",
@@ -362,11 +278,6 @@
             }
           ],
           "markdownDescription": "%config.shortcuts%"
-        },
-        "speysTools.claudeTabs": {
-          "type": "boolean",
-          "default": true,
-          "markdownDescription": "%config.claudeTabs%"
         },
         "speysTools.terminals": {
           "type": "array",
@@ -414,17 +325,6 @@
         "args": 2,
         "mac": "cmd+2",
         "key": "ctrl+alt+2"
-      },
-      {
-        "command": "speysTools.claudeHistory",
-        "mac": "cmd+3",
-        "key": "ctrl+alt+3"
-      },
-      {
-        "command": "speysTools.nextClaudeSession",
-        "mac": "cmd+e",
-        "key": "ctrl+alt+e",
-        "when": "(activeWebviewPanelId == 'claudeVSCodePanel' && !panelFocus) || (claude-vscode.sideBarActive && auxiliaryBarFocus) || focusedView == 'claudeVSCodeSidebar'"
       }
     ],
     "viewsContainers": {
@@ -438,11 +338,6 @@
     },
     "views": {
       "speys": [
-        {
-          "id": "speysTools.claude",
-          "name": "%view.claude%",
-          "icon": "images/activity.svg"
-        },
         {
           "id": "speysTools.terminals",
           "name": "%view.terminals%",

@@ -1,13 +1,12 @@
 # Speys Tools
 
-Small tools for working across many repos in VS Code, with Claude Code alongside.
+Small tools for working across many repos in VS Code.
 
-- **Speys panel:** a Speys icon in the activity bar with switches for Claude Code's look, your dev servers one click away and your shortcuts.
+Session tabs and the other Claude Code tools moved to their own extension in 0.9.0: [Essentials for Claude Code](https://github.com/speys-app/essentials-for-claude-code).
+
+- **Speys panel:** a Speys icon in the activity bar with your dev servers one click away and your shortcuts.
 - **Repo switcher:** one key moves Source Control, the terminal and the Explorer to another project.
-- **Add to Claude:** send files from the Explorer to the Claude Code message box.
 - **Open in Browser:** open `.html` and `.pdf` files in your browser.
-- **Claude tabs:** session tabs at the top of Claude Code's side panel.
-- **Claude Code CSS:** your own CSS rules in the Claude Code panel, kept across its updates.
 
 No account, no network, no dependencies. From the makers of [Speys Local](https://github.com/speys-app/speys-local).
 
@@ -26,9 +25,7 @@ Then run **Developer: Reload Window**.
 
 ## Speys panel
 
-The Speys icon in the activity bar opens three lists. Drag them to reorder or fold one away, like any VS Code view.
-
-**Claude:** New session, Session history and Focus view, then a checkbox for the session tabs and one for each item of `speysTools.claudeCodeCss` (see Claude Code CSS below), then Reload Window, which a switch needs before it shows. The pencil at the top opens the CSS rules in `settings.json`.
+The Speys icon in the activity bar opens its lists. Drag them to reorder or fold one away, like any VS Code view.
 
 **Terminals:** the dev servers you start often, from the `speysTools.terminals` setting. They run in the background, not in terminals, so VS Code's Terminal panel keeps only your own terminals. A click starts a server (its command, in its folder; `bun install` first when the folder has packages but no `node_modules`) and shows its output in **Output**; on a running one it just shows the output. The globe opens its site in your browser (`speysTools.browser`), starting the server first and waiting for its port when it isn't up. The square stops it, with everything it started; a server you started in a terminal of yours gets the square too, which stops what listens on its port. A green dot means something answers on its port; a spinning one means it's starting. When the port is already taken by a server you started in a terminal, a click doesn't start a second one. A server keeps running through a window reload, like a terminal would, until you stop it. **+** at the top adds a server, the pencil opens the list in `settings.json`.
 
@@ -71,53 +68,17 @@ Set this in your user settings, or Source Control won't switch:
 
 **Editing the workspace:** each row has ↑ ↓ to reorder and ✕ to remove the folder from the workspace; files aren't deleted. **Add folder…** at the bottom starts with the folders next to your workspace; the **›** button on a row opens it to show everything inside, **←** goes back, and your ticks are kept while you move around; **Choose another folder…** is the button at the top right of that list. After adding, it switches to the first folder you added. Changing the first folder restarts every extension, Claude Code's session included, so it asks first.
 
-## Tabs and Claude sessions
+## Tabs of the list
 
-The same **Cmd+E** list has two tabs, shown as two icons at the top right (the active one is filled and blue): **Repo Switcher** and **Shortcuts**. Press **Cmd+1/2** to jump (they open the list on that tab even when it's closed, so they replace VS Code's "focus editor group 1/2"; rebind `speysTools.tab` in Keyboard Shortcuts if you need those). **Cmd+E** opens on the tab you left it on. **Cmd+3** skips the list and opens Claude Code's own session history (the clock button in its panel). Claude Code has no command for that, so on activation the extension appends a few lines to Claude Code's `webview/index.js` (between `speys-tools:history` markers, again after each Claude Code update; reload the window once after the first time). Inside a Claude Code panel **Cmd+E** goes straight to the next session.
-
-
-## Claude tabs
-
-Claude Code's side panel shows one session at a time. Speys Tools puts a row of tabs at its top, like a browser's: every session you open in the panel gets a tab, a click switches to it, **×** or a middle click closes it, and **+** starts a new session. Titles are Claude Code's own (your name for a session, or the one it generated). A session that's archived or deleted loses its tab. Editor tabs don't get the row, since VS Code's own tabs are there. Turn it off with `speysTools.claudeTabs`.
-
-Claude Code has no setting or command for this, so it's added to the start of its `webview/index.js` (between `speys-tools:tabs` markers), the same way as Cmd+3, again after each Claude Code update; reload the window once after. A tab click asks VS Code to open `vscode://speys.tools/open?id=…`, which Speys Tools handles by opening that session in the panel, so the extension adds itself to `extensions.confirmedUriHandlerExtensionIds` to skip VS Code's "Allow this extension to open the URI?" question. Because it depends on Claude Code's insides, an update of Claude Code can break it; then turn it off until Speys Tools catches up.
+The same **Cmd+E** list has two tabs, shown as two icons at the top right (the active one is filled and blue): **Repo Switcher** and **Shortcuts**. Press **Cmd+1/2** to jump (they open the list on that tab even when it's closed, so they replace VS Code's "focus editor group 1/2"; rebind `speysTools.tab` in Keyboard Shortcuts if you need those). **Cmd+E** opens on the tab you left it on.
 
 ## Shortcuts
 
 The second tab pins commands you use all the time (Reload Window, Toggle Terminal, Open Settings to start with); Enter runs one. **Add shortcut…** searches every command, and ↑ ↓ ✕ reorder and remove. The list is the `speysTools.shortcuts` setting, so you can edit it in `settings.json` too (`label`, `command`, optional `args`), and Settings Sync carries it to other machines.
 
-## Add to Claude
-
-Right-click files in the Explorer and choose **Add to Claude**. They go into the Claude Code message box as `@` references, without the Shift that dragging needs. Needs the Claude Code extension. Folders and files that aren't text, like images, are skipped.
-
 ## Open in Browser
 
 Right-click an `.html` or `.pdf` file in the Explorer and choose **Open in Browser**, or use the globe button at the top right of an open file.
-
-## Claude Code CSS
-
-Claude Code's panel has no settings for its look. Put CSS rules in `speysTools.claudeCodeCss` and Speys Tools adds them to the panel's stylesheet (`webview/index.css` in the Claude Code extension) between two marker comments.
-
-Claude Code's class names end in a hash that changes between versions (`pill_jamplw`), so a rule can name a class by the CSS module it's in: `{{pill+pillOn}}` is the `pill` class of the module that also has a `pillOn` class. The names come from the extension's `webview/index.js` each time. A placeholder that matches several modules repeats the rule for each; one that matches none leaves the rule out and says so.
-
-```json
-"speysTools.claudeCodeCss": [
-  "{{inputContainer}}:focus-within{border-color:var(--app-input-border)!important}",
-  "{{pill+pillOn}} span{display:none!important}",
-  "button[title^=\"Claude will approve actions that pass a safety check\"]{display:none!important}"
-]
-```
-
-An item can also be `{ "label", "css", "off" }`, with `css` one rule or a list of rules that belong together. The **Claude** list in the Speys panel shows each item with a checkbox, under its label (a plain rule shows its selector); unticking one writes `"off": true`.
-
-```json
-"speysTools.claudeCodeCss": [
-  { "label": "Mode button as an icon", "css": ["{{pill+pillOn}}{padding:0!important}", "{{pill+pillOn}} span{display:none!important}"] },
-  { "label": "Hide the auto mode button", "css": "button[title^=\"Claude will approve actions that pass a safety check\"]{display:none!important}", "off": true }
-]
-```
-
-A Claude Code update installs a fresh stylesheet, so the rules are added again each time VS Code starts; then it asks you to reload the window. Emptying the setting removes them.
 
 ## Settings
 
@@ -126,7 +87,6 @@ A Claude Code update installs a fresh stylesheet, so the rules are added again e
 | `speysTools.addRoot` | Folder that **Add folder…** looks in | The folder the workspace file is in |
 | `speysTools.moveToBottom` | Move the project you switch to to the bottom of the workspace | Off |
 | `speysTools.browser` | macOS app name for **Open in Browser**; empty uses the file's default app. Other systems always use the default app. | `Google Chrome` |
-| `speysTools.claudeCodeCss` | CSS rules added to Claude Code's panel: a rule or `{ label, css, off }` per item | empty |
 | `speysTools.terminals` | Dev servers in the Terminals list: `label`, `cwd`, `command`, optional `url` | empty |
 
 ## Platforms

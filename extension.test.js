@@ -22,7 +22,6 @@ function loadWithStub(root = join(__dirname, 'app')) {
   const settings = Object.fromEntries(
     Object.entries(pkg.contributes.configuration.properties).map(([k, v]) => [k.replace('speysTools.', ''), v.default]),
   );
-  const claudeSettings = { preferredLocation: 'panel' };
   const updates = [];
   const folder = { name: 'app', index: 0, uri: { fsPath: root, toString: () => 'file:///app' } };
   const quickPick = {
@@ -83,17 +82,14 @@ function loadWithStub(root = join(__dirname, 'app')) {
       onDidStartTerminalShellExecution: event,
       onDidChangeWindowState: event,
       registerFileDecorationProvider: (provider) => ((views.decorations = provider), { dispose() {} }),
-      registerUriHandler: () => ({ dispose() {} }),
     },
     workspace: {
       workspaceFolders: [folder],
       onDidChangeWorkspaceFolders: event,
       onDidChangeConfiguration: event,
-      getConfiguration: (section) => ({
-        get: (key) => (section === 'claudeCode' ? claudeSettings[key] : settings[key]),
-        update: async (key, value) => (
-          section === 'claudeCode' ? (claudeSettings[key] = value) : (settings[key] = value), updates.push([key, value])
-        ),
+      getConfiguration: () => ({
+        get: (key) => settings[key],
+        update: async (key, value) => ((settings[key] = value), updates.push([key, value])),
       }),
     },
   };
@@ -101,7 +97,7 @@ function loadWithStub(root = join(__dirname, 'app')) {
   Module._load = (request, ...rest) => (request === 'vscode' ? vscode : load(request, ...rest));
   delete require.cache[require.resolve('./extension.js')];
   try {
-    return { extension: require('./extension.js'), registered, commands, statusBar, meter, quickPick, warnings, executed, views, updates, claudeSettings, settings };
+    return { extension: require('./extension.js'), registered, commands, statusBar, meter, quickPick, warnings, executed, views, updates, settings };
   } finally {
     Module._load = load;
   }
@@ -174,35 +170,6 @@ test('package.json placeholders are defined in both languages', () => {
   assert.deepEqual(Object.keys(json('package.nls.tr.json')).sort(), keys);
 });
 
-test('Claude Code CSS goes in one block that is replaced, not repeated, and removed with no rules', () => {
-  const { extension } = loadWithStub();
-  const css = '.a{color:red}\n';
-  const once = extension.withClaudeCss(css, ['.b{display:none}']);
-  assert.match(once, /^\.a\{color:red\}\n\/\* speys-tools:claude-code-css start \*\/\n\.b\{display:none\}\n/);
-  assert.equal(extension.withClaudeCss(once, ['.b{display:none}']), once);
-  const changed = extension.withClaudeCss(once, ['.c{display:none}', ' ']);
-  assert.ok(!changed.includes('.b{') && changed.includes('.c{display:none}'));
-  assert.equal(changed.match(/claude-code-css start/g).length, 1);
-  assert.equal(extension.withClaudeCss(changed, []), css);
-});
-
-test('Claude Code CSS placeholders become the class names of its current version', () => {
-  const { extension } = loadWithStub();
-  const js = 'var a={pill:"pill_jamplw",pillOn:"pillOn_jamplw"},b={pill:"pill_lcdCYQ",icon:"icon_lcdCYQ"},' +
-    'c={"vscode-reduce-motion":"vscode-reduce-motion_cK",inputContainer:"inputContainer_cK"},d={inputContainer:"inputContainer_UC"};';
-  const { rules, missing } = extension.resolveRules(
-    ['{{pill+pillOn}} span{display:none}', '{{inputContainer}}:focus-within{border:0}', '{{gone}}{color:red}', 'p{margin:0}'],
-    extension.cssModules(js),
-  );
-  assert.deepEqual(rules, [
-    '.pill_jamplw span{display:none}',
-    '.inputContainer_cK:focus-within{border:0}',
-    '.inputContainer_UC:focus-within{border:0}',
-    'p{margin:0}',
-  ]);
-  assert.deepEqual(missing, ['{{gone}}']);
-});
-
 test('Cmd+E opens the Repo Switcher tab first, with two tab buttons', async () => {
   const { extension, commands, quickPick } = loadWithStub();
   extension.activate({ subscriptions: [], workspaceState: { get() {}, update() {} } });
@@ -244,43 +211,15 @@ test('Add folder starts with the root\'s folders, each with a button to open it'
   }
 });
 
-test('Cmd+3 focuses Claude Code, then asks it for the history list', async () => {
-  const { extension, commands, executed } = loadWithStub();
-  extension.activate({ subscriptions: [], workspaceState: { get() {}, update() {} } });
-  await commands['speysTools.claudeHistory']();
-  const ids = executed.map((e) => (Array.isArray(e) ? e[0] : e.command ?? e));
-  assert.deepEqual(ids.filter((id) => String(id).startsWith('claude-vscode.')), ['claude-vscode.focus', 'claude-vscode.focusLastMessage']);
-  const key = pkg.contributes.keybindings.find((k) => k.mac === 'cmd+3');
-  assert.equal(key.command, 'speysTools.claudeHistory');
-});
-
-test('the history hook is added once, replaced when it changes and leaves the script alone', () => {
-  const { extension } = loadWithStub();
-  const once = extension.withWebviewHooks('console.log(1);\n');
-  assert.ok(once.startsWith('console.log(1);'));
-  assert.ok(once.includes('Session history'));
-  assert.equal(extension.withWebviewHooks(once), once);
-  // Tabs go first (they wrap acquireVsCodeApi before Claude Code calls it), once, and come out again.
-  const tabs = extension.withWebviewHooks(once, 'vscode://speys.tools');
-  assert.ok(tabs.startsWith('/* speys-tools:tabs start */'));
-  assert.ok(tabs.includes('"vscode://speys.tools"'));
-  assert.equal(extension.withWebviewHooks(tabs, 'vscode://speys.tools'), tabs);
-  assert.equal(extension.withWebviewHooks(tabs), once);
-  new Function(tabs.replace('console.log(1);', '')); // the injected code parses
-});
-
 test('every tab icon exists in both states and themes', () => {
   for (const name of ['repos', 'shortcuts'])
     for (const state of ['on', 'off'])
       for (const theme of ['dark', 'light']) assert.ok(read(`images/tab-${name}-${state}-${theme}.svg`).startsWith('<svg'));
 });
 
-test('Cmd+E: in a Claude panel it goes to the next session, with the list open it does not switch tabs', async () => {
-  const kb = pkg.contributes.keybindings;
-  const claude = kb.find((k) => k.command === 'speysTools.nextClaudeSession');
-  assert.equal(claude.mac, 'cmd+e');
-  assert.match(claude.when, /claudeVSCodePanel/);
-  assert.match(kb.find((k) => k.command === 'speysTools.pick').when, /claudeVSCodePanel/);
+test('Cmd+E leaves Claude Code panels alone, and with the list open it does not switch tabs', async () => {
+  // Inside a Claude panel the key is Essentials for Claude Code's: the next session.
+  assert.match(pkg.contributes.keybindings.find((k) => k.command === 'speysTools.pick').when, /claudeVSCodePanel/);
 
   const { extension, commands, quickPick } = loadWithStub();
   extension.activate({ subscriptions: [], workspaceState: { get() {}, update() {} } });
@@ -309,32 +248,13 @@ const activated = (root) => {
   return stub;
 };
 
-test('the Speys icon in the activity bar holds the Claude, Terminals, Output and Shortcuts views', () => {
+test('the Speys icon in the activity bar holds the Terminals, Output and Shortcuts views', () => {
   const { views } = activated();
   const [container] = pkg.contributes.viewsContainers.activitybar;
   assert.ok(read(container.icon).startsWith('<svg'));
   const ids = pkg.contributes.views[container.id].map((v) => v.id);
-  assert.deepEqual(ids, ['speysTools.claude', 'speysTools.terminals', 'speysTools.output', 'speysTools.shortcuts']);
+  assert.deepEqual(ids, ['speysTools.terminals', 'speysTools.output', 'speysTools.shortcuts']);
   for (const id of ids) assert.ok(views[id], id);
-});
-
-test('Claude list: each CSS item is a checkbox under its label, a tick turns it off and on', async () => {
-  const { views, settings } = activated();
-  settings.claudeCodeCss = ['{{pill+pillOn}} span{display:none}', { label: 'Quiet input', css: ['a{b:c}', 'd{e:f}'] }];
-  const rows = await views['speysTools.claude'].getChildren();
-  const checks = rows.filter((r) => r.toggle);
-  assert.deepEqual(checks.map((r) => r.label), ['Session tabs', 'pill+pillOn span', 'Quiet input']);
-  assert.ok(checks.every((r) => r.checkboxState === 1));
-  await checks[1].toggle(false);
-  assert.deepEqual(settings.claudeCodeCss[0], { css: '{{pill+pillOn}} span{display:none}', off: true });
-  await checks[2].toggle(false);
-  assert.deepEqual(settings.claudeCodeCss[1], { label: 'Quiet input', css: ['a{b:c}', 'd{e:f}'], off: true });
-  // Back on, a plain rule is a plain string again.
-  const again = (await views['speysTools.claude'].getChildren()).filter((r) => r.toggle);
-  assert.equal(again[1].checkboxState, 0);
-  await again[1].toggle(true);
-  assert.equal(settings.claudeCodeCss[0], '{{pill+pillOn}} span{display:none}');
-  assert.ok(rows.some((r) => r.command?.command === 'claude-vscode.newConversation'));
 });
 
 test('Terminals list: a row per server, with its address and what its buttons need', async () => {

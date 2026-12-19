@@ -7,20 +7,15 @@
 //   - collapses the others in the Explorer and opens that folder.
 // Cmd+E opens one list with two tabs: Repo Switcher and Shortcuts (pinned commands).
 //   The two icons at the top right and Cmd+1/2 jump.
-//   Cmd+3 opens Claude Code's own session history (the clock button in its panel).
-//   Cmd+E inside a Claude panel skips the list and opens the next session.
-// Claude tabs: session tabs at the top of Claude Code's side panel (`claudeTabs` setting).
 // Each row has ↑ ↓ (reorder) and ✕ (remove from workspace) buttons, with "Add folder…" at the bottom.
 // A folder's git submodules and nested repos get their own rows under it: picking one switches to that repo.
-// Add to Claude: Explorer right click adds the selected files to Claude Code's message box as @ references.
 // Open in Browser: right click or the 🌐 in the editor title, for .html / .pdf.
-// Claude Code CSS: rules from the `claudeCodeCss` setting go into Claude Code's panel, again after its updates.
-// Speys panel: the Speys icon in the activity bar holds three lists: Claude (switches for Claude Code's
-//   look and a few of its actions), Terminals (dev servers run in the background: a click starts one and
-//   shows its output in the Output view, 🌐 opens its site) and Shortcuts.
+// Speys panel: the Speys icon in the activity bar holds two lists: Terminals (dev servers run in
+//   the background: a click starts one and shows its output in the Output view, 🌐 opens its site) and Shortcuts.
 //   In the Explorer a server's folder shows ▶ (● when it runs) and its right click starts or stops it.
 // Reload Window (panel row, shortcut, prompts) first tidies extensions.json, so an extension update
 //   VS Code recorded twice stops showing "Restart Required" after the reload.
+// Everything for Claude Code's panel (tabs, history, looks) is its own extension: Essentials for Claude Code.
 const { execFile, spawn } = require('child_process');
 const { StringDecoder } = require('string_decoder');
 const fs = require('fs');
@@ -28,8 +23,6 @@ const net = require('net');
 const os = require('os');
 const vscode = require('vscode');
 const path = require('path');
-const sessionsLib = require('./sessions');
-const { claudeTabs } = require('./claude-tabs');
 
 const t = vscode.l10n.t;
 const config = () => vscode.workspace.getConfiguration('speysTools');
@@ -38,7 +31,6 @@ const config = () => vscode.workspace.getConfiguration('speysTools');
 const TOGGLE = 'workbench.scm.action.toggleRepositoryVisibility.';
 const STATE_KEY = 'speysTools.current';
 const TAB_KEY = 'speysTools.tab';
-const ARCHIVE_KEY = 'speysTools.archived'; // sessions archived from this list
 
 let item;
 let context;
@@ -54,10 +46,7 @@ function activate(ctx) {
   ctx.subscriptions.push(
     item,
     vscode.commands.registerCommand('speysTools.pick', () => pick()),
-    vscode.commands.registerCommand('speysTools.nextClaudeSession', nextSession),
     vscode.commands.registerCommand('speysTools.tab', (n) => TABS[n - 1] && (openPick ? openPick.show(TABS[n - 1]) : pick(TABS[n - 1]))),
-    vscode.commands.registerCommand('speysTools.claudeHistory', claudeHistory),
-    vscode.commands.registerCommand('speysTools.addToClaude', addToClaude),
     vscode.commands.registerCommand('speysTools.openInBrowser', openInBrowser),
     vscode.commands.registerCommand('speysTools.runTerminal', runTerminal),
     vscode.commands.registerCommand('speysTools.openSite', openSite),
@@ -65,27 +54,18 @@ function activate(ctx) {
     vscode.commands.registerCommand('speysTools.addTerminal', addTerminal),
     vscode.commands.registerCommand('speysTools.removeTerminal', removeTerminal),
     vscode.commands.registerCommand('speysTools.editTerminals', () => editSetting('terminals')),
-    vscode.commands.registerCommand('speysTools.editClaudeCss', () => editSetting('claudeCodeCss')),
     vscode.commands.registerCommand('speysTools.addShortcut', addShortcut),
     vscode.commands.registerCommand('speysTools.removeShortcut', removeShortcut),
     vscode.commands.registerCommand('speysTools.reloadWindow', reloadWindow),
-    vscode.window.registerUriHandler({ handleUri }),
     vscode.window.onDidStartTerminalShellExecution((e) => ranCommand.add(e.terminal)),
     vscode.workspace.onDidChangeWorkspaceFolders(render),
   );
 
-  ctx.subscriptions.push(
-    vscode.workspace.onDidChangeConfiguration((e) => {
-      if (e.affectsConfiguration('speysTools.claudeCodeCss')) applyClaudeCss();
-      if (e.affectsConfiguration('speysTools.claudeTabs')) applyWebviewHooks();
-    }),
-  );
   createPanel(ctx);
 
   currentUri = ctx.workspaceState.get(STATE_KEY);
   render();
   watchScmSelection();
-  setTimeout(() => { applyClaudeCss(); applyWebviewHooks(); }, 0); // off the activation path: reads a ~0.5 MB file
 }
 
 // ---- extension updates ----
@@ -248,59 +228,6 @@ async function addShortcut() {
   const label = await vscode.window.showInputBox({ prompt: t('Name'), value: titles.get(picked.id) ?? prettyCommand(picked.id) });
   if (!label) return;
   await saveShortcuts([...shortcutList(), { label, command: picked.id }]);
-}
-
-const ago = (ms) => {
-  const rtf = new Intl.RelativeTimeFormat(vscode.env?.language, { numeric: 'auto', style: 'short' });
-  const min = Math.round((Date.now() - ms) / 60000);
-  if (min < 1) return rtf.format(0, 'second');
-  if (min < 60) return rtf.format(-min, 'minute');
-  if (min < 60 * 24) return rtf.format(-Math.round(min / 60), 'hour');
-  return rtf.format(-Math.round(min / 1440), 'day');
-};
-
-// Sessions of the workspace's folders, with Claude Code's archive list. Read on opening the tab only.
-async function loadSessions(ctx) {
-  const stateDb = path.join(path.dirname(ctx.globalStorageUri.fsPath), 'state.vscdb');
-  const hidden = await sessionsLib.archivedIds(stateDb);
-  const cwds = folders().map((f) => f.uri.fsPath);
-  const list = await sessionsLib.listSessions({ projectsDir: sessionsLib.claudeProjectsDir(), cwds, hidden });
-  // Claude Code has no command to archive from outside, so ours is a second list beside its own:
-  // a session counts as archived in either. Only ours can be undone from here.
-  const ours = new Set(ctx.workspaceState.get(ARCHIVE_KEY) ?? []);
-  return list.map((s) => ({ ...s, folder: path.basename(s.cwd), byClaude: s.archived, archived: s.archived || ours.has(s.id) }));
-}
-
-// Opens a session in the side panel Claude, replacing the one there (setting `sessionLocation`).
-// Claude Code decides the place from its own `claudeCode.preferredLocation`, which is "panel" by
-// default, so that is switched to "sidebar" for this one call and put back right after.
-let lastOpened; // the session this extension opened last: where "next session" goes on from
-
-async function openSession(id, where = config().get('sessionLocation')) {
-  lastOpened = id;
-  const claude = vscode.workspace.getConfiguration('claudeCode');
-  const before = claude.get('preferredLocation');
-  const swap = where !== 'editor' && before !== 'sidebar';
-  try {
-    if (swap) await claude.update('preferredLocation', 'sidebar', vscode.ConfigurationTarget.Global);
-    // The last argument makes Claude Code follow its preferred location instead of always using an editor tab.
-    await vscode.commands.executeCommand('claude-vscode.editor.open', id, undefined, undefined, undefined, undefined, {
-      programmatic: 'honor-preferred-location',
-    });
-  } catch (err) {
-    vscode.window.showWarningMessage(t('Could not open {0}: {1}', id, err?.message ?? err));
-  } finally {
-    if (swap) await claude.update('preferredLocation', before, vscode.ConfigurationTarget.Global);
-  }
-}
-
-// Cmd+E inside a Claude panel: straight to the session below the current one, no list. The current one
-// is the last session opened from here, or the newest when none was.
-async function nextSession() {
-  const live = (await loadSessions(context)).filter((s) => !s.archived);
-  if (live.length < 2) return vscode.window.setStatusBarMessage(t('No next Claude session'), 2500);
-  const i = Math.max(0, live.findIndex((s) => s.id === lastOpened)); // none opened yet: the newest is the current one
-  return openSession(live[(i + 1) % live.length].id); // past the last one, back to the top
 }
 
 // One list, two tabs. It stays open, so you can still pick after reordering or removing.
@@ -732,143 +659,6 @@ async function watchScmSelection() {
   if (model.onDidOpenRepository) context.subscriptions.push(model.onDidOpenRepository(watch));
 }
 
-// ---- Add to Claude ----
-
-// Claude Code's own command (`claude-vscode.insertAtMention`) only adds the active editor's file,
-// and dragging from the Explorer needs Shift in VS Code. So each file opens in a preview tab and
-// the command runs on it. The selection is empty: the whole file, no line range.
-async function addToClaude(uri, uris) {
-  const list = uris?.length ? uris : [uri ?? vscode.window.activeTextEditor?.document.uri].filter(Boolean);
-  const skipped = [];
-  for (const u of list) {
-    const name = path.basename(u.fsPath);
-    try {
-      const stat = await vscode.workspace.fs.stat(u);
-      if (stat.type & vscode.FileType.Directory) {
-        skipped.push(name);
-        continue;
-      }
-      await vscode.window.showTextDocument(u, { preview: true, selection: new vscode.Range(0, 0, 0, 0) });
-    } catch {
-      skipped.push(name); // image or binary file: doesn't open in a text editor
-      continue;
-    }
-    await vscode.commands.executeCommand('claude-vscode.insertAtMention');
-  }
-  if (skipped.length) {
-    vscode.window.showInformationMessage(t('Not added to Claude (a folder or not a text file): {0}', skipped.join(', ')));
-  }
-}
-
-// ---- Claude Code CSS ----
-
-// Claude Code's panel is a webview with no settings for its look. Rules from `claudeCodeCss` are
-// appended to its `webview/index.css` between two markers. An update of Claude Code installs a fresh
-// copy without them, so this runs on every activation; a file already up to date isn't written.
-const CSS_START = '/* speys-tools:claude-code-css start */';
-const CSS_END = '/* speys-tools:claude-code-css end */';
-
-// Claude Code's class names end in a hash that changes between versions (`pill_jamplw`). A rule
-// can name a class as `{{pill+pillOn}}`: the `pill` class of every CSS module in its `index.js`
-// that also has `pillOn`. A module is an object of class names: `{pill:"pill_jamplw",pillOn:"pillOn_jamplw"}`.
-const PLACEHOLDER = /\{\{([\w$-]+(?:\+[\w$-]+)*)\}\}/g;
-const CSS_MODULE = /\{(?:(?:"[\w$-]+"|[A-Za-z_$][\w$]*):"[\w-]+",?)+\}/g;
-
-function cssModules(js) {
-  return [...js.matchAll(CSS_MODULE)].map((m) =>
-    Object.fromEntries([...m[0].matchAll(/"?([\w$-]+)"?:"([\w-]+)"/g)].map((p) => [p[1], p[2]])),
-  );
-}
-
-// Each rule with its placeholders replaced. A placeholder matching several modules repeats the
-// rule once per class; one matching none leaves the rule out and is listed in `missing`.
-function resolveRules(rules, modules) {
-  const out = [];
-  const missing = [];
-  for (const rule of rules) {
-    let copies = [rule];
-    for (const [token, spec] of new Set([...rule.matchAll(PLACEHOLDER)].map((m) => [m[0], m[1]]))) {
-      const [key, ...with_] = spec.split('+');
-      const found = [...new Set(modules.filter((m) => key in m && with_.every((k) => k in m)).map((m) => m[key]))];
-      if (!found.length) {
-        missing.push(token);
-        copies = [];
-        break;
-      }
-      copies = copies.flatMap((c) => found.map((cls) => c.split(token).join(`.${cls}`)));
-    }
-    out.push(...copies);
-  }
-  return { rules: out, missing };
-}
-
-// The stylesheet with `rules` in our block: an old block is replaced, no rules removes it.
-function withClaudeCss(css, rules) {
-  const start = css.indexOf(CSS_START);
-  const end = css.indexOf(CSS_END);
-  const base = start >= 0 && end > start ? (css.slice(0, start) + css.slice(end + CSS_END.length)).trimEnd() + '\n' : css;
-  if (!rules.length) return base;
-  return `${base.trimEnd()}\n${CSS_START}\n${rules.join('\n')}\n${CSS_END}\n`;
-}
-
-async function applyClaudeCss() {
-  const ext = vscode.extensions.getExtension('anthropic.claude-code');
-  if (!ext) return;
-  const dir = path.join(ext.extensionPath, 'webview');
-  const file = path.join(dir, 'index.css');
-  let rules = cssRules().filter((r) => r.on).flatMap((r) => r.css);
-  try {
-    if (rules.some((r) => r.match(PLACEHOLDER))) {
-      const resolved = resolveRules(rules, cssModules(await fs.promises.readFile(path.join(dir, 'index.js'), 'utf8')));
-      rules = resolved.rules;
-      if (resolved.missing.length) {
-        vscode.window.showWarningMessage(t('Not found in Claude Code, so those rules were left out: {0}', resolved.missing.join(', ')));
-      }
-    }
-    const css = await fs.promises.readFile(file, 'utf8');
-    const next = withClaudeCss(css, rules);
-    if (next === css) return;
-    await fs.promises.writeFile(file, next);
-  } catch (err) {
-    vscode.window.showWarningMessage(t("Could not change Claude Code's stylesheet: {0}", err.message));
-    return;
-  }
-  const reload = t('Reload Window');
-  const choice = await vscode.window.showInformationMessage(t("Claude Code's look changed. Reload the window to see it."), reload);
-  if (choice === reload) reloadWindow();
-}
-
-// The `claudeCodeCss` items as `{ index, label, css: [rules], on }`. An item is a rule, or
-// `{ label, css, off }` where `css` is one rule or several that belong together.
-function cssRules() {
-  const setting = config().get('claudeCodeCss');
-  return (Array.isArray(setting) ? setting : [setting])
-    .map((r, index) => {
-      const rule = r && typeof r === 'object' ? r : { css: r };
-      const css = (Array.isArray(rule.css) ? rule.css : [rule.css]).map((c) => String(c ?? '').trim()).filter(Boolean);
-      const label = typeof rule.label === 'string' && rule.label.trim() ? rule.label.trim() : undefined;
-      return { index, label, css, on: !rule.off };
-    })
-    .filter((r) => r.css.length);
-}
-
-// Turns one item on or off. A plain rule stays a plain string while it is on.
-async function setCssRule(index, on) {
-  const setting = config().get('claudeCodeCss');
-  const list = Array.isArray(setting) ? [...setting] : [setting];
-  const rule = list[index] && typeof list[index] === 'object' ? { ...list[index] } : { css: list[index] };
-  if (on) delete rule.off;
-  else rule.off = true;
-  list[index] = Object.keys(rule).length === 1 ? rule.css : rule;
-  await config().update('claudeCodeCss', list, vscode.ConfigurationTarget.Global);
-}
-
-// A rule without a label is shown by its selector: `{{pill+pillOn}} span{…}` → `pill+pillOn span`.
-const cssName = (css) => {
-  const name = css.replace(/\{\{([^}]+)\}\}/g, '$1').replace(/\{[^{}]*\}\s*$/, '').trim() || css;
-  return name.length > 48 ? `${name.slice(0, 47)}…` : name;
-};
-
 // ---- Speys panel: the Speys icon in the activity bar ----
 
 // Native tree views, flat lists. VS Code asks for the rows only while a view is shown, so nothing
@@ -893,29 +683,21 @@ class ListView {
 const panel = {};
 
 function createPanel(ctx) {
-  panel.claude = new ListView(claudeRows);
   panel.terminals = new ListView(terminalRows);
   panel.shortcuts = new ListView(shortcutRows);
-  const claudeView = vscode.window.createTreeView('speysTools.claude', { treeDataProvider: panel.claude });
   const terminalsView = vscode.window.createTreeView('speysTools.terminals', { treeDataProvider: panel.terminals });
   const refreshTerminals = refreshServers;
   output.label = ctx.workspaceState.get(OUTPUT_KEY);
   ctx.subscriptions.push(
-    claudeView,
     terminalsView,
     vscode.window.registerFileDecorationProvider(folderDecorations),
     // Back in the window: a server may have stopped or been started in a terminal meanwhile.
     vscode.window.onDidChangeWindowState((e) => e.focused && serverStates()),
     vscode.window.createTreeView('speysTools.shortcuts', { treeDataProvider: panel.shortcuts }),
     vscode.window.registerWebviewViewProvider('speysTools.output', { resolveWebviewView }, { webviewOptions: { retainContextWhenHidden: false } }),
-    // A checkbox row carries what its tick does.
-    claudeView.onDidChangeCheckboxState((e) => {
-      for (const [row, state] of e.items) row.toggle?.(state === vscode.TreeItemCheckboxState.Checked);
-    }),
     // A server can be started or stopped outside: look at the ports again when the list comes back.
     terminalsView.onDidChangeVisibility((e) => e.visible && refreshTerminals()),
     vscode.workspace.onDidChangeConfiguration((e) => {
-      if (e.affectsConfiguration('speysTools.claudeCodeCss') || e.affectsConfiguration('speysTools.claudeTabs')) panel.claude.refresh();
       if (e.affectsConfiguration('speysTools.terminals')) refreshTerminals();
       if (e.affectsConfiguration('speysTools.shortcuts')) panel.shortcuts.refresh();
     }),
@@ -934,39 +716,6 @@ function createPanel(ctx) {
       ctx.globalState.update('speysTools.terminalMoved', undefined);
     }, 1500);
   }
-}
-
-const checkbox = (on) => (on ? vscode.TreeItemCheckboxState.Checked : vscode.TreeItemCheckboxState.Unchecked);
-
-function actionRow(label, icon, command) {
-  const row = new vscode.TreeItem(label);
-  row.iconPath = new vscode.ThemeIcon(icon);
-  row.command = { title: label, command };
-  return row;
-}
-
-// Claude: its actions first, then the switches (session tabs and each CSS item), then Reload,
-// which a switch needs before it shows.
-function claudeRows() {
-  const tabs = new vscode.TreeItem(t('Session tabs'));
-  tabs.checkboxState = checkbox(config().get('claudeTabs'));
-  tabs.tooltip = t('Tabs at the top of the side panel, one per session');
-  tabs.toggle = (on) => config().update('claudeTabs', on, vscode.ConfigurationTarget.Global);
-  const rules = cssRules().map((r) => {
-    const row = new vscode.TreeItem(r.label ?? cssName(r.css[0]));
-    row.checkboxState = checkbox(r.on);
-    row.tooltip = r.css.join('\n');
-    row.toggle = (on) => setCssRule(r.index, on);
-    return row;
-  });
-  return [
-    actionRow(t('New session'), 'add', 'claude-vscode.newConversation'),
-    actionRow(t('Session history'), 'history', 'speysTools.claudeHistory'),
-    actionRow(t('Focus view'), 'screen-full', 'claude-vscode.toggleFocusView'),
-    tabs,
-    ...rules,
-    actionRow(t('Reload Window'), 'refresh', 'speysTools.reloadWindow'),
-  ];
 }
 
 function shortcutRows() {
@@ -1552,94 +1301,4 @@ async function openTerminal(folder) {
 
 function deactivate() {}
 
-
-// ---- Claude Code's webview: session history (Cmd+3) and session tabs ----
-
-// The history list is a dropdown inside Claude Code's webview and no command opens it. Its
-// `focus_last_message` request is the one message the host sends on demand, so a small script
-// appended to `webview/index.js` (between markers, again after updates) clicks the clock button
-// when that request arrives. `claudeHistory` sends it.
-// The tabs (claude-tabs.js) go at the start of the same file: they wrap `acquireVsCodeApi`, which
-// Claude Code calls as it starts.
-const JS_START = '/* speys-tools:history start */';
-const JS_END = '/* speys-tools:history end */';
-const TABS_START = '/* speys-tools:tabs start */';
-const TABS_END = '/* speys-tools:tabs end */';
-const HISTORY_HOOK = `${JS_START}
-window.addEventListener('message', (e) => {
-  const request = e.data?.type === 'from-extension' && e.data.message?.request;
-  if (request?.type !== 'focus_last_message') return;
-  // The button is there at once when the panel was open; a panel just revealed needs a moment.
-  let tries = 0;
-  const open = () => {
-    if (document.querySelector('[aria-label="Past conversations"]')) return;
-    const button = document.querySelector('[aria-label="Session history"]');
-    if (button) button.click();
-    else if (++tries < 20) setTimeout(open, 25);
-  };
-  open();
-});
-${JS_END}
-`;
-
-const tabsHook = (base) => `${TABS_START}\n;(${claudeTabs.toString()})(${JSON.stringify(base)});\n${TABS_END}\n`;
-
-const strip = (js, start, end) => {
-  const i = js.indexOf(start);
-  const j = js.indexOf(end);
-  if (i < 0 || j < i) return js;
-  return js.slice(0, i) + js.slice(j + end.length).replace(/^\n/, '');
-};
-
-// `tabsBase` is the address tab clicks go to (`vscode://speys.tools`); without it, no tabs.
-function withWebviewHooks(js, tabsBase) {
-  const base = strip(strip(js, TABS_START, TABS_END), JS_START, JS_END);
-  return `${tabsBase ? tabsHook(tabsBase) : ''}${base.trimEnd()}\n${HISTORY_HOOK}`;
-}
-
-async function applyWebviewHooks() {
-  const ext = vscode.extensions.getExtension('anthropic.claude-code');
-  if (!ext) return;
-  const tabs = config().get('claudeTabs');
-  const file = path.join(ext.extensionPath, 'webview', 'index.js');
-  try {
-    const js = await fs.promises.readFile(file, 'utf8');
-    const next = withWebviewHooks(js, tabs && `${vscode.env.uriScheme}://${context.extension.id}`);
-    if (next === js) return;
-    await fs.promises.writeFile(file, next);
-  } catch (err) {
-    vscode.window.showWarningMessage(t("Could not change Claude Code's script: {0}", err.message));
-    return;
-  }
-  if (tabs) trustOwnUris();
-  const reload = t('Reload Window');
-  const choice = await vscode.window.showInformationMessage(t("Claude Code's panel changed (session tabs, Cmd+3). Reload the window to see it."), reload);
-  if (choice === reload) reloadWindow();
-}
-
-// A tab click comes in as `<scheme>://speys.tools/open?id=…`. Without this, VS Code asks
-// "Allow Speys Tools to open this URI?" on the first click.
-function trustOwnUris() {
-  const ext = vscode.workspace.getConfiguration('extensions');
-  const ids = ext.get('confirmedUriHandlerExtensionIds') ?? [];
-  if (ids.some((id) => id.toLowerCase() === context.extension.id.toLowerCase())) return;
-  ext.update('confirmedUriHandlerExtensionIds', [...ids, context.extension.id], vscode.ConfigurationTarget.Global);
-}
-
-const SESSION_ID = /^[0-9a-f-]{8,64}$/i;
-
-// Tab clicks from Claude Code's side panel: open that session there.
-function handleUri(uri) {
-  if (uri.path !== '/open') return;
-  const id = new URLSearchParams(uri.query).get('id');
-  if (id && SESSION_ID.test(id)) openSession(id, 'sidebar');
-}
-
-// Brings Claude Code's panel up, then asks it for the history list.
-async function claudeHistory() {
-  // Both at once: the second one reveals the panel itself when a conversation is open.
-  vscode.commands.executeCommand('claude-vscode.focus');
-  await vscode.commands.executeCommand('claude-vscode.focusLastMessage');
-}
-
-module.exports = { activate, deactivate, dedupeExtensions, compareVersions, withClaudeCss, cssModules, resolveRules, withWebviewHooks, cssName, localPort, listening, outputHtml };
+module.exports = { activate, deactivate, dedupeExtensions, compareVersions, localPort, listening, outputHtml };
